@@ -173,7 +173,56 @@ def test_invalid_evidence_is_a_named_error_and_does_not_run():
     with pytest.raises(agent.AgentError) as caught:
         agent.run_incident_triage(data)
     assert caught.value.name == "INCIDENT_INVALID"
+    message = str(caught.value)
+    assert message.startswith("INCIDENT_INVALID: ")
+    assert message.count("INCIDENT_INVALID") == 1
+    assert "duplicate evidence id" in message
+    assert "unique id" in message
     assert agent.last_trace is None
+
+
+def test_agent_and_app_show_incident_invalid_once_with_the_fix_hint():
+    data = {
+        "incident_id": "INC-1",
+        "symptom": "",
+        "impact": "Practice only",
+        "evidence": [],
+    }
+    with pytest.raises(agent.AgentError) as caught:
+        agent.run_incident_triage(data)
+    agent_message = str(caught.value)
+    assert caught.value.name == "INCIDENT_INVALID"
+    assert agent_message.startswith("INCIDENT_INVALID: ")
+    assert agent_message.count("INCIDENT_INVALID") == 1
+    assert "symptom must be a nonempty string" in agent_message
+    assert "Set symptom" in agent_message
+
+    view = app.triage_request({
+        "incident_id": ["INC-1"],
+        "symptom": [""],
+        "impact": ["Practice only"],
+        "evidence": [""],
+    })
+    assert view["error"]["name"] == "INCIDENT_INVALID"
+    assert view["error"]["message"].startswith("INCIDENT_INVALID: ")
+    assert view["error"]["message"].count("INCIDENT_INVALID") == 1
+    assert "symptom must be a nonempty string" in view["error"]["message"]
+    assert "Set symptom" in view["error"]["message"]
+    page = app.render(view)
+    assert "INCIDENT_INVALID" in page
+    assert "symptom must be a nonempty string" in page
+    assert "Set symptom" in page
+    assert "Approve and simulate" not in page
+
+    ok = app.triage_request({
+        "incident_id": ["INC-1"],
+        "symptom": ["Worker noise"],
+        "impact": ["Practice only"],
+        "evidence": ["log-1 | worker.log | worker exception"],
+    })
+    assert ok["error"] is None
+    assert ok["stop_reason"] == agent.INCIDENT_TRIAGED
+    assert ok["triage"]["hypotheses"][0]["supporting_evidence_ids"] == ["log-1"]
 
 
 def test_triage_does_not_bypass_the_step_cap(monkeypatch):
