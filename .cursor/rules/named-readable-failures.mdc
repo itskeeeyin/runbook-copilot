@@ -1,0 +1,8 @@
+---
+description: Use named, readable failures instead of generic or silent errors
+alwaysApply: true
+---
+
+# Named, readable failures
+
+When adding or changing error handling, don't raise a generic exception or silently suppress an error. Use the repository's existing named error classes and failure names, and write a plain-English message that says what failed and what the user can do. If no suitable failure name exists, add a specific one in the same style. Preserve existing exception types that callers already catch.
