@@ -79,6 +79,17 @@ def test_missing_folder_is_a_named_failure(tmp_path):
     assert e.value.name == "NO_RUNBOOKS"
 
 
+@pytest.mark.parametrize("filename", ["broken.txt", "broken.md"])
+def test_invalid_utf8_runbook_is_a_named_failure(tmp_path, filename):
+    (tmp_path / "a_valid.txt").write_text("# Disk full\nSymptom: no space left.", encoding="utf-8")
+    (tmp_path / filename).write_bytes(b"\xff\xfe")
+    with pytest.raises(retrieve.RetrieveError) as e:
+        retrieve.load_runbooks(tmp_path)
+    assert e.value.name == "RUNBOOK_ENCODING"
+    assert filename in str(e.value)
+    assert "Save the file as UTF-8" in str(e.value)
+
+
 def test_bad_settings_is_a_named_failure():
     with pytest.raises(retrieve.RetrieveError) as e:
         retrieve.chunk_text("hello", chunk_size=100, overlap=100)

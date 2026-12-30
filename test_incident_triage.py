@@ -17,6 +17,29 @@ class IncidentTriageTests(unittest.TestCase):
         self.assertEqual(result["hypotheses"][0]["title"], "Reconstruction worker failure")
         self.assertEqual(result["hypotheses"][0]["supporting_evidence_ids"], ["log-1"])
 
+    def test_plural_keywords_match(self):
+        cases = (
+            ("workers", "Reconstruction worker failure"),
+            ("crashes", "Reconstruction worker failure"),
+            ("Images", "Storage or image-read failure"),
+            ("latencies", "Processing resource saturation"),
+        )
+        for word, title in cases:
+            with self.subTest(word=word):
+                data = {**BASE, "evidence": [{"id": "log-1", "source": "app.log", "observation": f"several {word} seen"}]}
+                result = triage(data)
+                self.assertEqual(result["hypotheses"][0]["title"], title)
+                self.assertEqual(result["hypotheses"][0]["supporting_evidence_ids"], ["log-1"])
+                self.assertIsNone(result["confirmed_root_cause"])
+                self.assertEqual(result["action_mode"], "simulation_only")
+
+    def test_partial_words_do_not_match(self):
+        for word in ("work", "ready", "readers", "coworkers", "crashers", "ratios"):
+            with self.subTest(word=word):
+                data = {**BASE, "evidence": [{"id": "log-1", "source": "app.log", "observation": word}]}
+                result = triage(data)
+                self.assertTrue(all(not h["supporting_evidence_ids"] for h in result["hypotheses"]))
+
     def test_duplicate_evidence_rejected(self):
         data = {**BASE, "evidence": [{"id": "a", "source": "log", "observation": "cpu"}, {"id": "a", "source": "log", "observation": "io"}]}
         with self.assertRaises(ValueError):

@@ -60,11 +60,22 @@ def validate_incident(data: dict[str, Any]) -> Incident:
         evidence.append(Evidence(row["id"], row["source"], row["observation"], stamp))
     return Incident(data["incident_id"], data["symptom"], data["impact"], timeline, evidence)
 
+def plural(keyword: str) -> str:
+    if keyword.endswith(("s", "x", "z", "ch", "sh")):
+        return keyword + "es"
+    if keyword.endswith("y") and keyword[-2:-1] not in ("a", "e", "i", "o", "u"):
+        return keyword[:-1] + "ies"
+    return keyword + "s"
+
+def keyword_pattern(keyword: str) -> str:
+    # Whole words only: the keyword or its simple plural.
+    return r"\b(?:" + re.escape(keyword) + "|" + re.escape(plural(keyword)) + r")\b"
+
 def triage(data: dict[str, Any]) -> dict[str, Any]:
     incident = validate_incident(data)
     hypotheses = []
     for title, keywords, step in PATTERNS:
-        matches = [e.id for e in incident.evidence if any(re.search(r"\b" + re.escape(k) + r"\b", e.observation.lower()) for k in keywords)]
+        matches = [e.id for e in incident.evidence if any(re.search(keyword_pattern(k), e.observation.lower()) for k in keywords)]
         hypotheses.append(Hypothesis(
             title=title,
             rationale=("Evidence mentions a related signal; causation is not established." if matches else "Possible investigation path; no supporting evidence supplied."),

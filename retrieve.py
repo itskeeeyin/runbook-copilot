@@ -5,9 +5,10 @@ function is the only thing the rest of the project should rely on, so the
 embedding method can be swapped later (e.g. sentence-transformers).
 
 Named failures (each message says what to do):
-  NO_RUNBOOKS  - the runbooks folder is missing or has no .txt/.md files
-  EMPTY_QUERY  - search() was called with an empty query
-  BAD_SETTINGS - chunk_size / overlap values do not make sense
+  NO_RUNBOOKS      - the runbooks folder is missing or has no .txt/.md files
+  RUNBOOK_ENCODING - a runbook file is not valid UTF-8
+  EMPTY_QUERY      - search() was called with an empty query
+  BAD_SETTINGS     - chunk_size / overlap values do not make sense
 
 Word matching ignores simple endings, so "deployment", "deploys" and "deployed"
 all match "deploy", and "failed", "fails" and "failing" all match "fail".
@@ -67,7 +68,12 @@ def load_runbooks(directory=RUNBOOK_DIR):
     if not directory.is_dir():
         raise RetrieveError("NO_RUNBOOKS", f"folder not found: {directory}. Create it and add .txt files.")
     files = sorted(list(directory.glob("*.txt")) + list(directory.glob("*.md")))
-    docs = [(f.name, f.read_text(encoding="utf-8")) for f in files]
+    docs = []
+    for f in files:
+        try:
+            docs.append((f.name, f.read_text(encoding="utf-8")))
+        except UnicodeDecodeError as e:
+            raise RetrieveError("RUNBOOK_ENCODING", f"{f.name} is not valid UTF-8. Save the file as UTF-8.") from e
     docs = [(n, t) for n, t in docs if t.strip()]
     if not docs:
         raise RetrieveError("NO_RUNBOOKS", f"no non-empty .txt or .md files in {directory}.")
