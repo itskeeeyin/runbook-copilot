@@ -180,7 +180,9 @@ A longer plain-language tour is in [docs/graph.md](docs/graph.md).
 
 ## Incident triage
 
-`incident_triage.py` ranks three investigation hypotheses from the evidence you supply. It is deterministic. It does not call a model, and it does not read the runbooks. A keyword in an observation can attach that evidence id to a hypothesis. Simple plurals count too, so "workers" matches "worker" and "crashes" matches "crash". The id is kept on the hypothesis. No hypothesis is marked confirmed, and `confirmed_root_cause` stays empty.
+`incident_triage.py` ranks three investigation hypotheses from the evidence you supply. It is deterministic. It does not call a model, and it does not read the runbooks. A keyword in an observation can attach that evidence id to a hypothesis. Simple plurals count too, so "workers" matches "worker" and "crashes" matches "crash". The keyword `io` stays exact-only, so evidence that says "iOS" does not match it. The id is kept on the hypothesis. No hypothesis is marked confirmed, and `confirmed_root_cause` stays empty.
+
+Invalid incident input raises `IncidentValidationError` with name `INCIDENT_INVALID`. The message keeps the original validation text and adds one plain-English fix sentence. Running `incident_triage.py` on bad input prints `INCIDENT_INVALID: ...` to stderr and exits 1. `agent.py` and `app.py` wrap the same error, so the name appears once.
 
 Nothing in that ranking is an action. The next check is printed as not run. If the words look like a restart, delete, or roll back, they are still not run and they are not queued. A change still has to be `execute_action`, which waits for y/yes or the Approve button. The button only simulates.
 
@@ -313,6 +315,7 @@ The tests use fake data and a fake model, so they need no key and no network. `t
 Errors have names that say what went wrong:
 
 - `retrieve.py`: NO_RUNBOOKS, RUNBOOK_ENCODING, EMPTY_QUERY, BAD_SETTINGS
+- `incident_triage.py`: INCIDENT_INVALID
 - `agent.py`: MISSING_KEY, BAD_KEY, MODEL_ERROR, BAD_TOOL_ARGS, EMPTY_REQUEST, UNKNOWN_TOOL, NOT_IMPLEMENTED_APPROVAL, UNKNOWN_ACTION, INCIDENT_INVALID
 - `app.py`: STALE_APPROVAL (the Approve click did not match the action that is waiting), APPROVAL_NEEDS_A_CLICK (the page tried to ask in the terminal instead of using the button), PORT_IN_USE, PORT_NOT_A_NUMBER
 - Stop reasons in `agent.py` are not crashes. They are ANSWERED, NO_RELEVANT_RUNBOOK, WEAK_MATCH_ONLY, UNGROUNDED_ANSWER, MAX_STEPS_REACHED, ACTION_REQUESTED, and INCIDENT_TRIAGED. See "The agent loop". `graph_agent.py` uses those same names.
@@ -327,7 +330,7 @@ Errors have names that say what went wrong:
 - When a section was actually read, the loop checks that a strong section shares a distinctive word with the question. See "Check the runbook really matches". It does not check that every sentence of the answer is supported by that section. It does refuse to invent citations: a Sources list written by the model is removed and replaced by the citation rule.
 - That word check can be wrong, and it is not yet proven on the real model.
 - Actions are still a simulation. The only known action is a restart. After a practice restart is approved, the page fills a practice incident and writes a lessons-learned note. That note is not a real postmortem. The root cause stays unconfirmed.
-- Incident triage matches a few keywords in evidence observations. It does not read the symptom line, and it does not use the runbooks. Broad words such as "read" or "image" can attach an evidence id to the wrong hypothesis. A hit of one keyword clears the missing-evidence note for that hypothesis. Only whole keywords and their simple plurals match, so "crashed" and "reading" do not. The three hypotheses are fixed. This has not been tried on a real model. The sample incident is fake.
+- Incident triage matches a few keywords in evidence observations. It does not read the symptom line, and it does not use the runbooks. Broad words such as "read" or "image" can attach an evidence id to the wrong hypothesis. A hit of one keyword clears the missing-evidence note for that hypothesis. Only whole keywords and their simple plurals match, so "crashed" and "reading" do not. The keyword `io` does not take a plural, so "iOS" does not match it. The three hypotheses are fixed. This has not been tried on a real model. The sample incident is fake.
 - The graph in `graph_agent.py` is a second copy of the loop, for comparison. If you change a guardrail, change it in both files, or the comparison tests will fail. The page still calls `agent.py`.
 
 ## License

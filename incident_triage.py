@@ -1,8 +1,13 @@
-"""Deterministic, read-only incident triage. No LLM or action execution."""
+"""Deterministic, read-only incident triage. No LLM or action execution.
+
+Named failures (each message says what to do):
+  INCIDENT_INVALID - the incident payload failed validation
+"""
 from dataclasses import dataclass, asdict, field
 from typing import Any
 import json
 import re
+import sys
 
 @dataclass
 class Evidence:
@@ -34,33 +39,60 @@ PATTERNS = (
     ("Processing resource saturation", ("cpu", "memory", "queue", "io", "latency", "capacity"), "Inspect resource and queue metrics for the incident window."),
 )
 
+
+class IncidentValidationError(ValueError):
+    """A named validation failure. Callers that wrap ValueError add the INCIDENT_INVALID prefix."""
+
+    def __init__(self, message: str):
+        self.name = "INCIDENT_INVALID"
+        super().__init__(message)
+
+
 def validate_incident(data: dict[str, Any]) -> Incident:
     if not isinstance(data, dict):
-        raise ValueError("incident must be an object")
+        raise IncidentValidationError(
+            "incident must be an object. Pass a JSON object with incident_id, symptom, and impact."
+        )
     for key in ("incident_id", "symptom", "impact"):
         if not isinstance(data.get(key), str) or not data[key].strip():
-            raise ValueError(f"{key} must be a nonempty string")
+            raise IncidentValidationError(
+                f"{key} must be a nonempty string. Set {key} to a non-empty text value."
+            )
     timeline = data.get("timeline", [])
     if not isinstance(timeline, list) or any(not isinstance(x, str) for x in timeline):
-        raise ValueError("timeline must be a list of strings")
+        raise IncidentValidationError(
+            "timeline must be a list of strings. Use an array of text entries, or omit timeline."
+        )
     raw = data.get("evidence", [])
     if not isinstance(raw, list):
-        raise ValueError("evidence must be a list")
+        raise IncidentValidationError(
+            "evidence must be a list. Use an array of evidence objects, or omit evidence."
+        )
     evidence = []
     seen = set()
     for row in raw:
         if not isinstance(row, dict) or any(not isinstance(row.get(k), str) or not row[k].strip() for k in ("id", "source", "observation")):
-            raise ValueError("evidence requires nonempty id, source and observation")
+            raise IncidentValidationError(
+                "evidence requires nonempty id, source and observation. "
+                "Give each evidence item a non-empty id, source, and observation string."
+            )
         if row["id"] in seen:
-            raise ValueError("duplicate evidence id")
+            raise IncidentValidationError(
+                "duplicate evidence id. Use a unique id for each evidence item."
+            )
         seen.add(row["id"])
         stamp = row.get("timestamp", "")
         if not isinstance(stamp, str):
-            raise ValueError("timestamp must be a string")
+            raise IncidentValidationError(
+                "timestamp must be a string. Set timestamp to text, or omit it."
+            )
         evidence.append(Evidence(row["id"], row["source"], row["observation"], stamp))
     return Incident(data["incident_id"], data["symptom"], data["impact"], timeline, evidence)
 
 def plural(keyword: str) -> str:
+    # "io" + "s" is "ios", which false-matches "iOS". Keep "io" exact-only.
+    if keyword == "io":
+        return keyword
     if keyword.endswith(("s", "x", "z", "ch", "sh")):
         return keyword + "es"
     if keyword.endswith("y") and keyword[-2:-1] not in ("a", "e", "i", "o", "u"):
@@ -69,7 +101,11 @@ def plural(keyword: str) -> str:
 
 def keyword_pattern(keyword: str) -> str:
     # Whole words only: the keyword or its simple plural.
-    return r"\b(?:" + re.escape(keyword) + "|" + re.escape(plural(keyword)) + r")\b"
+    forms = [keyword]
+    plural_form = plural(keyword)
+    if plural_form != keyword:
+        forms.append(plural_form)
+    return r"\b(?:" + "|".join(re.escape(form) for form in forms) + r")\b"
 
 def triage(data: dict[str, Any]) -> dict[str, Any]:
     incident = validate_incident(data)
@@ -101,5 +137,8 @@ def triage(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 if __name__ == "__main__":
-    import sys
-    print(json.dumps(triage(json.load(sys.stdin)), indent=2))
+    try:
+        print(json.dumps(triage(json.load(sys.stdin)), indent=2))
+    except IncidentValidationError as e:
+        print(f"{e.name}: {e}", file=sys.stderr)
+        sys.exit(1)
